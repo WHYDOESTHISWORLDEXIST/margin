@@ -11,8 +11,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   projectDir, scriptArgs, marginDir, appendLine, writeJsonlAtomic, damagedLinesNote, readChanges, withLock,
-  fingerprint, copyFileAtomic, newSnapshot, renameWithRetry, localTime, sameFile, logPath
+  fingerprint, copyFileAtomic, newSnapshot, renameWithRetry, localTime, sameFile, logPath, realPath, isInside, safeFileName
 } from './lib.mjs';
+
+// A change record names the file and its backup. Both are checked before anything is
+// copied, so a damaged or forged record can't bring a file in from elsewhere (or
+// overwrite one outside the project): the file must be in the project, outside
+// .margin and .git; the backup must be a file in .margin/history/ (not pending/),
+// named after that file the way Margin names its backups.
+function recordProblem(e, target, snapshot) {
+  const project = realPath(root);
+  const realTarget = realPath(target);
+  if (!isInside(realTarget, project) || isInside(realTarget, realPath(marginDir(root))) || isInside(realTarget, realPath(path.join(root, '.git')))) {
+    return 'its file is outside the project, or one of Margin’s own files';
+  }
+  if (snapshot) {
+    const history = realPath(path.join(marginDir(root), 'history'));
+    const realSnap = realPath(snapshot);
+    const name = path.basename(realSnap);
+    const base = path.basename(target);
+    if (!isInside(realSnap, history) || isInside(realSnap, path.join(history, 'pending')) || path.dirname(realSnap) !== history ||
+        !(name.endsWith(`__${safeFileName(base)}`) || name.endsWith(`__${base}`))) {
+      return 'its backup isn’t one of Margin’s backups of that file';
+    }
+  }
+  return null;
+}
 
 const root = projectDir();
 const args = scriptArgs();
@@ -70,6 +94,8 @@ function undo(id, goAhead) {
   if (e.pruned) { say(`The backup for change #${id} was cleared on ${e.pruned} to save space, so it can't be undone here.`); return 1; }
   const target = path.resolve(root, e.file);
   const snapshot = e.snapshot ? path.resolve(root, e.snapshot) : null;
+  const problem = recordProblem(e, target, snapshot);
+  if (problem) { say(`Change #${id} can't be undone here: ${problem}, so its record may be damaged. Nothing was changed.`); return 1; }
   if (snapshot && !fs.existsSync(snapshot)) { say(`The backup for change #${id} is no longer there, so it can't be undone here.`); return 1; }
   if (!snapshot && !e.created) { say(`No backup exists for change #${id}, so it can't be undone here.`); return 1; }
 

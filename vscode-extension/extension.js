@@ -20,6 +20,19 @@ const RETURN_SPOT_MS = 30 * 60 * 1000;
 const IGNORE_CASE = process.platform === 'win32' || process.platform === 'darwin';
 const fileKey = (file) => (IGNORE_CASE ? String(file).toLowerCase() : String(file));
 const kindOf = (n) => (Object.prototype.hasOwnProperty.call(KIND_STYLE, n.kind) ? n.kind : 'note');
+// A note's words are shown as plain text. Markdown in them would be rendered: an
+// image link (![](https://...)) is fetched when the hover opens, which would send
+// whatever is in its address to that site. Escaping every Markdown character keeps
+// links, images and HTML as the literal characters the note contains.
+const plainMarkdown = (text) => String(text).replace(/[\\\x60*_{}[\]()#+\-.!|<>~:]/g, '\\$&');
+
+// The hover for a note: its kind in bold, then the note and where it points, as plain text.
+function noteHover(vscode, label, n) {
+  const md = new vscode.MarkdownString(`**${label}**\n\n${plainMarkdown(n.message)}${n.source ? `\n\n_See ${plainMarkdown(n.source)}_` : ''}`);
+  md.isTrusted = false;
+  md.supportHtml = false;
+  return md;
+}
 
 function activate(context) {
   const config = () => vscode.workspace.getConfiguration('margin');
@@ -173,7 +186,7 @@ function activate(context) {
         last.set(kind, signature);
         editor.setDecorations(decorations[kind], list.map(({ n, line }) => ({
           range: new vscode.Range(line, 0, line, 0),
-          hoverMessage: new vscode.MarkdownString(`**${KIND_STYLE[kind].label}**\n\n${n.message}${n.source ? `\n\n_See ${n.source}_` : ''}`)
+          hoverMessage: noteHover(vscode, KIND_STYLE[kind].label, n)
         })));
       }
     }
@@ -340,7 +353,14 @@ function activate(context) {
     if (!pick) return;
     const action = await vscode.window.showQuickPick(['Go to it', 'Dismiss'], { placeHolder: pick.detail });
     if (action === 'Go to it') {
-      const doc = await vscode.workspace.openTextDocument(path.join(root(), pick.note.file));
+      // Only a file inside the workspace: a note's path comes from a file anyone can edit.
+      const target = path.resolve(root(), String(pick.note.file));
+      const inside = path.relative(root(), target);
+      if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) {
+        vscode.window.setStatusBarMessage('That note points outside this folder, so Margin won’t open it.', 5000);
+        return;
+      }
+      const doc = await vscode.workspace.openTextDocument(target);
       const editor = await vscode.window.showTextDocument(doc);
       const pos = new vscode.Position(Math.max(pick.note.line - 1, 0), 0);
       editor.selection = new vscode.Selection(pos, pos);
@@ -384,4 +404,4 @@ p{font-size:15px;line-height:1.6;color:var(--vscode-descriptionForeground)}
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, quietHtml };
+module.exports = { activate, deactivate, quietHtml, plainMarkdown };
