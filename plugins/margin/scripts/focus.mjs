@@ -1,9 +1,13 @@
 // Manage which files Claude may read.
 // Usage: node focus.mjs status | add <path...> | remove <path...> | on | off | clear
 // A damaged focus list is repaired first (a copy is kept), whatever the command.
+// While focus is on, anything that lets Claude read more (add, off, clear) runs
+// only right after the writer typed /margin:focus themselves (lib.writerGranted);
+// otherwise it changes nothing and exits with code 3. Narrowing (on, remove, or
+// add while focus is off) is always allowed.
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectDir, scriptArgs, readFocus, repairFocus, saveFocus, rel, onDiskSpelling, sameFile, isInside } from './lib.mjs';
+import { projectDir, scriptArgs, readFocus, repairFocus, saveFocus, rel, onDiskSpelling, sameFile, isInside, writerGranted } from './lib.mjs';
 
 const root = projectDir();
 const [command = 'status', ...items] = scriptArgs();
@@ -39,6 +43,14 @@ function rejoin(words, isPath) {
   return out;
 }
 
+// Stops here, changing nothing, unless the writer has just typed /margin:focus.
+function onlyTheWriter(what) {
+  if (!focus.enabled || writerGranted(root)) return;
+  const quoted = items.map((i) => (/\s/.test(i) ? `"${i}"` : i));
+  say(`Focus is on, and ${what} would let Claude read more, so only the writer can do it. Nothing was changed. Ask them to type: /margin:focus ${[command, ...quoted].join(' ')}`);
+  process.exit(3);
+}
+
 function show() {
   say(`Focus is ${focus.enabled ? 'ON' : 'OFF'}.`);
   if (focus.paths.length) {
@@ -56,6 +68,7 @@ switch (command) {
     break;
   case 'add': {
     if (!items.length) { say('Name at least one file or folder to add.'); process.exit(1); }
+    onlyTheWriter('adding to the list');
     const exists = (p) => fs.existsSync(path.resolve(root, p));
     const missing = [];
     const notes = [];
@@ -114,11 +127,13 @@ switch (command) {
     if (!focus.paths.length) say('Nothing is picked yet, so Claude can read no project files until you add some.');
     break;
   case 'off':
+    onlyTheWriter('turning focus off');
     focus.enabled = false;
     saveFocus(root, focus);
     show();
     break;
   case 'clear':
+    onlyTheWriter('clearing the list');
     focus.enabled = false;
     focus.paths = [];
     saveFocus(root, focus);

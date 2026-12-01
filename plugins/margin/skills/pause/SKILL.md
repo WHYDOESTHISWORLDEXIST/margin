@@ -3,10 +3,12 @@ name: pause
 description: Offer a short break, with a choice of a very short story, a walk, something quiet, or a minute of noticing. Use only when the writer runs /margin:pause or asks for a break or a story.
 argument-hint: "[story | walk | quiet | notice] [setting: ...] [symbol: ...] [flash | short | long]"
 disable-model-invocation: true
-allowed-tools: Bash(node *), PowerShell(node *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/*), PowerShell(node "${CLAUDE_PLUGIN_ROOT}/scripts/*)
 ---
 
 # A short break
+
+Run each `node` command below on its own, not joined to another with `&&`, `;` or a pipe: Margin lets its own scripts run without a prompt only when nothing else rides along.
 
 The writer typed: `$ARGUMENTS`
 

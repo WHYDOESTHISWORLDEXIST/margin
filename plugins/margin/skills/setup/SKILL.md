@@ -2,10 +2,12 @@
 name: setup
 description: Set up Margin for this writing project with a few quick questions, no config files to edit. Use when the writer runs /margin:setup or asks to configure Margin.
 disable-model-invocation: true
-allowed-tools: Bash(node *), PowerShell(node *), Glob
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/*), PowerShell(node "${CLAUDE_PLUGIN_ROOT}/scripts/*), Glob
 ---
 
 # Set up Margin
+
+Run each `node` command below on its own, not joined to another with `&&`, `;` or a pipe: Margin lets its own scripts run without a prompt only when nothing else rides along.
 
 Help the writer set up Margin in a minute or two. They should never have to open or edit a config file. Settings live in `.margin/settings.json`, written by a script.
 

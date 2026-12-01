@@ -2,10 +2,12 @@
 name: review
 description: Show everything Claude has changed in the project, plus open margin notes, and undo any change. Use when the writer runs /margin:review or asks what Claude changed, wants to undo something, or wants to see pending notes.
 argument-hint: "[undo <number> | notes | dismiss <id>]"
-allowed-tools: Bash(node *), PowerShell(node *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/*), PowerShell(node "${CLAUDE_PLUGIN_ROOT}/scripts/*)
 ---
 
 # Review: what Claude did
+
+Run each `node` command below on its own, not joined to another with `&&`, `;` or a pipe: Margin lets its own scripts run without a prompt only when nothing else rides along.
 
 The writer typed: `$ARGUMENTS`
 

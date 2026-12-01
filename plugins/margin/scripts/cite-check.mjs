@@ -6,12 +6,14 @@
 // The library is the one named here, else the `bibliography` setting, else the
 // newest .bib in the project (the others are listed in libraryCandidates).
 // error: "no_library" | "library_missing" | "library_empty" means no key was
-// checked. Each unresolved occurrence says its form: "latex" (\cite...),
+// checked; "outside_focus" means focus is on and the draft or the library isn't in
+// the focus list, so it wasn't opened (message says which and how to add it).
+// Each unresolved occurrence says its form: "latex" (\cite...),
 // "bracketed" ([@key]) or "bare" (an @name in running text, which may be a
 // mention rather than a citation).
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectDir, scriptArgs, loadSettings, rel, stripBom, isMainModule } from './lib.mjs';
+import { projectDir, scriptArgs, loadSettings, rel, stripBom, isMainModule, focusPath, readFocus, focusRules } from './lib.mjs';
 
 // --------------------------------------------------------------------------
 // BibTeX: a small scanner that follows braces, so an entry's end is its
@@ -287,6 +289,17 @@ function main() {
   if (!draftArg) { console.log('Usage: node cite-check.mjs <draft> [library.bib]'); process.exit(1); }
   const draftPath = path.resolve(root, draftArg);
   const kind = /\.(tex|ltx|latex)$/i.test(draftPath) ? 'tex' : 'markdown';
+  // While focus is on, this script opens only what Claude itself may read: it runs
+  // without the focus guard in front of it, so it applies the same rules.
+  const focus = fs.existsSync(focusPath(root)) ? readFocus(root) : null;
+  const rules = focus && (focus.state === 'damaged' || focus.enabled) ? focusRules(root, {}, focus) : null;
+  const outsideFocus = (p) => (rules ? rules.reasonFor(p) : null);
+  const refuse = (file, message) => {
+    console.log(JSON.stringify({ draft: rel(root, draftPath), error: 'outside_focus', file: rel(root, file), message }, null, 2));
+    process.exit(0);
+  };
+  const draftBlocked = outsideFocus(draftPath);
+  if (draftBlocked) refuse(draftPath, draftBlocked);
   let draftText;
   try { draftText = fs.readFileSync(draftPath, 'utf8'); } catch {
     console.log(`There is no draft named "${draftArg}" in this project.`);
@@ -300,10 +313,14 @@ function main() {
   if (bibArg) { bibPath = path.resolve(root, bibArg); report.libraryChosenBy = 'argument'; }
   else if (setting) { bibPath = path.resolve(root, setting); report.libraryChosenBy = 'setting'; }
   else {
-    const candidates = findLibraries(root);
+    // Only libraries focus allows count; if none does, say which one it would have been.
+    const all = findLibraries(root);
+    const candidates = all.filter((c) => !outsideFocus(c.full));
     if (candidates.length) { bibPath = candidates[0].full; report.libraryChosenBy = 'newest'; }
+    else if (all.length) refuse(all[0].full, outsideFocus(all[0].full));
     if (candidates.length > 1) report.libraryCandidates = candidates.map((c) => rel(root, c.full));
   }
+  if (bibPath && outsideFocus(bibPath)) refuse(bibPath, outsideFocus(bibPath));
   if (bibPath) report.library = rel(root, bibPath);
 
   let library = new Map();

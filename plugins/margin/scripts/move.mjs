@@ -5,25 +5,38 @@
 // Never overwrites and never deletes. Each move is logged in .margin/moves.jsonl
 // the moment it happens, so a failure halfway can't leave a move unrecorded.
 // It refuses to move the project folder, anything into itself, and anything in
-// or into .git, .margin or node_modules.
+// or into .git, .margin or node_modules. Paths are judged where they really lead, so
+// a link inside the project can't bring a file in from elsewhere or send one out.
+// While focus is on, it won't move a file from outside the focus list into it,
+// where Claude could then read it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectDir, scriptArgs, marginDir, readJson, readJsonl, writeJsonlAtomic, damagedLinesNote, appendLine, rel, isInside, isPlainObject, localTime } from './lib.mjs';
+import { projectDir, scriptArgs, marginDir, readJson, readJsonl, writeJsonlAtomic, damagedLinesNote, appendLine, rel, isInside, isPlainObject, localTime, realPath, focusPath, readFocus, focusRules } from './lib.mjs';
 
 const root = projectDir();
 const logFile = path.join(marginDir(root), 'moves.jsonl');
 const [command, planFile] = scriptArgs();
 const PROTECTED = ['.git', '.margin', 'node_modules'];
+const focus = fs.existsSync(focusPath(root)) ? readFocus(root) : null;
+const rules = focus && (focus.state === 'damaged' || focus.enabled) ? focusRules(root, {}, focus) : null;
 
 function refusal(src, dest) {
   if (!isInside(src, root) || !isInside(dest, root)) return 'outside the project';
-  if (isInside(root, src) || isInside(root, dest)) return "that's the project folder itself";
-  for (const p of [src, dest]) {
-    const parts = path.relative(root, p).split(path.sep).map((s) => s.toLowerCase());
+  // Where they really lead: the file itself, and the folder the move lands in.
+  const project = realPath(root);
+  const realSrc = realPath(src);
+  const realDest = path.join(realPath(path.dirname(dest)), path.basename(dest));
+  if (!isInside(realSrc, project) || !isInside(realDest, project)) return 'it leads outside the project (through a link)';
+  if (isInside(root, src) || isInside(root, dest) || isInside(project, realSrc)) return "that's the project folder itself";
+  for (const p of [src, dest, realSrc, realDest]) {
+    const parts = path.relative(isInside(p, project) ? project : root, p).split(path.sep).map((s) => s.toLowerCase());
     const hit = PROTECTED.find((name) => parts.includes(name));
     if (hit) return `Margin doesn't move things in or into ${hit}`;
   }
-  if (isInside(dest, src)) return "a folder can't move into itself";
+  if (isInside(dest, src) || isInside(realDest, realSrc)) return "a folder can't move into itself";
+  if (rules && rules.reasonFor(src) && !rules.reasonFor(dest)) {
+    return `focus is on, and this would move it into the focus list, where Claude could read it. Add it with /margin:focus first, or move it yourself`;
+  }
   return null;
 }
 

@@ -76,7 +76,28 @@ export function renameWithRetry(from, to) {
   }
 }
 
+// .margin/ holds backups of the writer's files, including ones outside the focus
+// list. A .gitignore inside it (ignoring everything, itself included) keeps all of
+// it out of git, so a commit or a push to a public repository never carries it,
+// without touching the project's own .gitignore. Written once, before Margin's
+// first file there; an existing one is left as it is.
+const MARGIN_GITIGNORE = "# Margin's settings, backups and logs: kept out of git.\n*\n";
+const ignoredMarginDirs = new Set();
+export function ignoreInGit(file) {
+  const parts = path.resolve(file).split(path.sep);
+  const at = parts.lastIndexOf('.margin');
+  if (at < 1) return;
+  const dir = parts.slice(0, at + 1).join(path.sep) || path.sep;
+  if (ignoredMarginDirs.has(dir)) return;
+  ignoredMarginDirs.add(dir);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.gitignore'), MARGIN_GITIGNORE, { flag: 'wx' });
+  } catch { /* already there, or can't be written: Margin's own file still is */ }
+}
+
 export function writeFileAtomic(file, text) {
+  ignoreInGit(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
@@ -137,6 +158,7 @@ export function damagedLinesNote(bad, name) {
 // Append one JSON line, first ending a cut-off last line so the new entry
 // isn't glued onto it.
 export function appendLine(file, value) {
+  ignoreInGit(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let prefix = '';
   try {
@@ -403,6 +425,22 @@ export function saveFocus(root, focus) {
   writeJsonAtomic(focusPath(root), { enabled: Boolean(focus.enabled), paths: focus.paths });
 }
 
+// Letting Claude read more (turning focus off, clearing the list, or adding to a
+// list that is on) is the writer's call alone. The UserPromptSubmit hook
+// (focus-context.mjs) notes when the writer has just typed a /margin:focus command,
+// and removes the note at their next prompt; focus.mjs looks for it before it
+// widens anything. Claude can't write the note: its file tools can't edit .margin/,
+// and while focus is on its shell commands can't either (shell-check.mjs).
+export const grantPath = (root) => path.join(marginDir(root), 'focus-grant.json');
+const GRANT_MS = 30 * 60 * 1000;
+export const isFocusCommand = (prompt) => typeof prompt === 'string' && /^\/(?:margin:)?focus(?:\s|$)/i.test(prompt.trim());
+export function writerGranted(root, now = Date.now()) {
+  const r = readJson(grantPath(root));
+  if (r.state !== 'ok' || !isPlainObject(r.value)) return false;
+  const t = Date.parse(r.value.time);
+  return Number.isFinite(t) && t <= now + 60000 && now - t < GRANT_MS;
+}
+
 // What focus lets Claude read, shared by the Read/Grep guard and the shell
 // guard so both decide alike and say the same thing. reasonFor(path) and
 // searchReasonFor(folder) return null when allowed, else the reason to give.
@@ -545,6 +583,7 @@ export function fingerprint(file) {
 
 // Copy a file into place without ever leaving a half-written file behind.
 export function copyFileAtomic(src, dest) {
+  ignoreInGit(dest);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.${process.pid}.tmp`;
   fs.copyFileSync(src, tmp);

@@ -30,8 +30,12 @@ jobs:
           - { os: ubuntu-latest, node: 24 }
           - { os: windows-latest, node: 24 }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      # Pinned to exact commits (what the v5 tags pointed at), so a moved tag can't
+      # change what runs here. To update, look up the new commit and change both.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: ${{ matrix.node }}
       # bash on every runner (Git Bash on Windows), so the tests that run hooks.json

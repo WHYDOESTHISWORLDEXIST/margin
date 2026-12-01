@@ -9,7 +9,7 @@
 // (never its edits) with a message saying how to repair it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readStdinJson, projectDir, toolCwd, marginDir, focusPath, isSetUp, readFocus, focusRules, isInside, rel, writeJson, appendLine, newSnapshot, realPath, fileKey } from './lib.mjs';
+import { readStdinJson, projectDir, toolCwd, marginDir, focusPath, isSetUp, readFocus, focusRules, isInside, rel, writeJson, appendLine, newSnapshot, realPath, fileKey, safeToolUseId, ignoreInGit } from './lib.mjs';
 
 const input = readStdinJson();
 const root = projectDir(input);
@@ -78,13 +78,14 @@ function backUp() {
   const file = args.file_path || args.notebook_path;
   if (!file) return;
   const target = path.resolve(hookCwd, file);
-  if (isInside(target, marginDir(root)) || !input.tool_use_id) return;
+  if (isInside(target, marginDir(root)) || !safeToolUseId(input.tool_use_id)) return;
   const historyDir = path.join(marginDir(root), 'history');
   let snapshot = null;
   if (fs.existsSync(target) && fs.statSync(target).isFile()) {
     snapshot = newSnapshot(root, rel(root, target));
     try {
       if (process.env.MARGIN_TEST_FAIL === 'backup') throw new Error('simulated failure (test only)');
+      ignoreInGit(snapshot.abs);
       fs.mkdirSync(historyDir, { recursive: true });
       fs.copyFileSync(target, snapshot.abs);
     } catch (err) {
